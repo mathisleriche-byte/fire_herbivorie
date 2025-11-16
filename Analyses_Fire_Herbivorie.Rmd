@@ -22,12 +22,12 @@ I - diversité spécifique :
 5 - La richesse spécifique varie-t-elle significativement entre les traitements, une fois la variabilité due aux sites prise en compte ?
 6 - La structuration des communautés diffère-t-elle de celle attendue sous une répartition aléatoire des individus, indiquant une influence du pastoralisme ?
 
-aussi = calcul de la diversité alpha beta gamma
+à voir => calcul de la diversité alpha beta gamma
 
 II - diversité fonctionnelle :
 
 1 - Est-ce que le traitement à une influence sur les traits fonctionnels ? Calcul de la moyenne (CWM) et de la variance pondérée (CWV) de chaque trait (GLMM LMM)
-Comment mesurer de la diversité fonctionnelle ? 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
+2 - Comment mesurer de la diversité fonctionnelle ? 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
 
 
 1 - analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
@@ -38,19 +38,28 @@ traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/tra
 ```
 
 
-```{r orthopteres}
+```{r I1}
 ```
 
-```{r orthopteres}
+```{r I2}
 ```
 
-```{r orthopteres}
+```{r I3}
 ```
 
-```{r orthopteres}
+```{r I4}
+```
+
+```{r I5}
+```
+
+```{r I6}
 ```
 
 1 - analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
 
-```{r orthopteres}
+```{r II1}
+```
+
+```{r II2}
 ```
