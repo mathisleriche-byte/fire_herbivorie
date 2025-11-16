@@ -5,11 +5,14 @@ date: "2025-11-05"
 output: html_document
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
+## R Datas
+
+```{r datas}
+parcels <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/parcels.csv", sep = ";", dec = ".", h=T)
+traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/traits_fonctionnels_use.csv", sep = ";", dec = ".", h=T)
 ```
 
-## R Markdown
+## R Intro
 
 Nous allons tenter de répondre aux questions suivantes :
 
@@ -29,16 +32,12 @@ II - diversité fonctionnelle :
 1 - Est-ce que le traitement à une influence sur les traits fonctionnels ? Calcul de la moyenne (CWM) et de la variance pondérée (CWV) de chaque trait (GLMM LMM)
 2 - Comment mesurer de la diversité fonctionnelle ? 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
 
+## R analyses
 
-1 - analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
-
-```{r datas}
-parcels <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/parcels.csv", sep = ";", dec = ".", h=T)
-traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/traits_fonctionnels_use.csv", sep = ";", dec = ".", h=T)
-```
-
+Nous allons ci-dessus réaliser les courbes d'accumulation 
 
 ```{r I1}
+
 ```
 
 ```{r I2}
