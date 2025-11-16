@@ -12,6 +12,32 @@ parcels <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/pa
 traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/traits_fonctionnels_use.csv", sep = ";", dec = ".", h=T)
 ```
 
+## R packages
+
+library(tidyverse)
+library(cowplot)
+library(performance)
+library(gtsummary)
+library(ggstats)
+library(car)
+library(agricolae)
+library(emmeans)
+library(pwr)
+library(simr)
+library(ggplot2)
+library(stats)
+library(nlme)
+library(lme4)
+library(ggfortify)
+library(sf)
+library(GGally)
+library(MASS)
+library(pscl)
+library(lmtest)
+library(zoo)
+library(dplyr)
+library(lubridate)
+
 ## R Intro
 
 Nous allons tenter de répondre aux questions suivantes :
@@ -37,6 +63,8 @@ II - diversité fonctionnelle :
 Nous allons ci-dessus réaliser les courbes d'accumulation 
 
 ```{r I1}
+library(iNEXT)
+
 
 ```
 
