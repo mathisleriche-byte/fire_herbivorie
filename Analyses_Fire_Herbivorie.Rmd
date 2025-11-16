@@ -63,7 +63,58 @@ II - diversité fonctionnelle :
 Nous allons ci-dessus réaliser les courbes d'accumulation 
 
 ```{r I1}
+# nettoyage
+df_clean <- traits %>%
+  filter(!is.na(espece), espece != "") %>%   # on nettoie
+  mutate(
+    type_paturage = case_when(
+      parcelle == "T" ~ "Temoin",
+      parcelle %in% c("2", "8", "9") ~ "Extensif",
+      parcelle %in% c("C1", "C2", "C3") ~ "Intensif",
+      TRUE ~ NA_character_               # si une parcelle ne correspond à rien
+    )
+  )
+
+library(dplyr)
+library(tidyr)
 library(iNEXT)
+library(ggplot2)
+library(tibble)
+library(ggeasy)
+
+# tableau abondnace 
+abund_table <- df_clean %>%
+  count(type_paturage, espece) %>%                # compter les individus par parcelle et par espèce
+  pivot_wider(names_from = espece,
+              values_from = n,
+              values_fill = 0)  
+
+# Convertir en liste pour iNEXT (un vecteur par type)
+abund_list_type <- abund_table %>%
+  column_to_rownames("type_paturage") %>%
+  split(rownames(.)) %>%
+  lapply(function(x) {
+    vec <- as.numeric(x)
+    names(vec) <- colnames(abund_table)[-1]  # noms des espèces
+    vec
+  })
+
+# Calculer les courbes de raréfaction (q = 0)
+out <- iNEXT(abund_list_type, q = 0, datatype = "abundance")
+
+# Tracer les courbes
+p1 <- ggiNEXT(out, type = 1) + 
+  ggplot2::labs(
+    title = "Courbes de raréfaction par type de pâturage",
+    x = "Nombre d'individus",
+    y = "Richesse spécifique (q = 0)"
+  ) +
+  theme_classic(base_size = 10) +
+  ggtitle(label = "A") +
+  ggeasy::easy_center_title()
+
+# Afficher le graphique
+p1
 
 
 ```
