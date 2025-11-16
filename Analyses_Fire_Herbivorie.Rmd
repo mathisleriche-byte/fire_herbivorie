@@ -13,9 +13,11 @@ knitr::opts_chunk$set(echo = TRUE)
 
 1 - analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
 
+Cette partie vise à 
+
+```{r orthopteres}
 
 
-```{r cars}
 
 ```
 
