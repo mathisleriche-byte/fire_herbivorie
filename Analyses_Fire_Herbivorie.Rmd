@@ -119,7 +119,32 @@ p1
 
 ```
 
+Nous allons ici nous intéresser à l'influence du type de paturage sur le structure de la végétation (ACP / Permanova)
+
 ```{r I2}
+# Remplacer "max" par 20000 dans luminosité
+parcels$luminosite <- gsub("max", "20000", parcels$luminosite)
+
+# Convertir en numérique
+parcels$luminosite <- as.numeric(parcels$luminosite)
+
+# Colonnes contenant les %
+cols <- 10:13
+
+# Retirer les "%" et convertir en numérique
+parcels[cols] <- lapply(parcels[cols], function(x) {
+  x <- gsub("%", "", x)        # retirer le %
+  as.numeric(x)                # convertir en numeric
+})
+
+# Sélection des colonnes et enlevr les NA
+data_sub <- parcels[, c(6:13)]
+data_sub_clean <- na.omit(data_sub)
+
+# ggpairs
+library(GGally)
+x11()
+ggpairs(data_sub_clean)
 ```
 
 ```{r I3}
