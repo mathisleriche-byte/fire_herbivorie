@@ -63,6 +63,13 @@ II - diversité fonctionnelle :
 Nous allons ci-dessus réaliser les courbes d'accumulation 
 
 ```{r I1}
+library(dplyr)
+library(tidyr)
+library(iNEXT)
+library(ggplot2)
+library(tibble)
+library(ggeasy)
+
 # nettoyage
 df_clean <- traits %>%
   filter(!is.na(espece), espece != "") %>%   # on nettoie
@@ -74,13 +81,6 @@ df_clean <- traits %>%
       TRUE ~ NA_character_               # si une parcelle ne correspond à rien
     )
   )
-
-library(dplyr)
-library(tidyr)
-library(iNEXT)
-library(ggplot2)
-library(tibble)
-library(ggeasy)
 
 # tableau abondnace 
 abund_table <- df_clean %>%
@@ -114,8 +114,8 @@ p1 <- ggiNEXT(out, type = 1) +
   ggeasy::easy_center_title()
 
 # Afficher le graphique
+X11()
 p1
-
 
 ```
 
