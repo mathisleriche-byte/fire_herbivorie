@@ -5,13 +5,6 @@ date: "2025-11-05"
 output: html_document
 ---
 
-## R Datas
-
-```{r datas}
-parcels <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/parcels.csv", sep = ";", dec = ".", h=T)
-traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/traits_fonctionnels_use.csv", sep = ";", dec = ".", h=T)
-```
-
 ## R packages
 
 library(tidyverse)
@@ -38,11 +31,55 @@ library(zoo)
 library(dplyr)
 library(lubridate)
 
+## R Datas
+
+```{r datas}
+parcels <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/parcels.csv", sep = ";", dec = ".", h=T)
+traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/traits_fonctionnels_use.csv", sep = ";", dec = ".", h=T)
+```
+
+## R nettoyage tableaux de données 
+# nettoyage
+
+```{r I1}
+# nettoyage dataframe traits
+traits_clean <- traits %>%
+  filter(!is.na(espece), espece != "") %>%   # on nettoie
+  mutate(
+    type_paturage = case_when(
+      parcelle == "T" ~ "Temoin",
+      parcelle %in% c("2", "8", "9") ~ "Extensif",
+      parcelle %in% c("C1", "C2", "C3") ~ "Intensif",
+      TRUE ~ NA_character_               # si une parcelle ne correspond à rien
+    )
+  )
+
+# nettoyage dataframe parcels
+
+# Remplacer "max" par 20000 dans luminosité
+parcels$luminosite <- gsub("max", "20000", parcels$luminosite)
+# Convertir en numérique
+parcels$luminosite <- as.numeric(parcels$luminosite)
+# Colonnes contenant les %
+cols <- 10:13
+# Retirer les "%" et convertir en numérique
+parcels[cols] <- lapply(parcels[cols], function(x) {
+  x <- gsub("%", "", x)        # retirer le %
+  as.numeric(x)                # convertir en numeric
+})
+# enlever les NA
+data_sub_clean <- na.omit(data_sub)
+
+str(traits)
+str(parcels)
+
+```
+
 ## R Intro
 
 Nous allons tenter de répondre aux questions suivantes :
 
-I - diversité spécifique : 
+I - diversité taxonomique : 
 
 1 - L’effort d’échantillonnage a-t-il été suffisant pour atteindre la diversité asymptotique ? courbe d'accumulation 
 2 - Quel est l’influence des types de pâturage sur la structure de la végétation ? ACP / permanova
@@ -69,18 +106,6 @@ library(iNEXT)
 library(ggplot2)
 library(tibble)
 library(ggeasy)
-
-# nettoyage
-df_clean <- traits %>%
-  filter(!is.na(espece), espece != "") %>%   # on nettoie
-  mutate(
-    type_paturage = case_when(
-      parcelle == "T" ~ "Temoin",
-      parcelle %in% c("2", "8", "9") ~ "Extensif",
-      parcelle %in% c("C1", "C2", "C3") ~ "Intensif",
-      TRUE ~ NA_character_               # si une parcelle ne correspond à rien
-    )
-  )
 
 # tableau abondnace 
 abund_table <- df_clean %>%
@@ -122,32 +147,29 @@ p1
 Nous allons ici nous intéresser à l'influence du type de paturage sur le structure de la végétation (ACP / Permanova)
 
 ```{r I2}
-# Remplacer "max" par 20000 dans luminosité
-parcels$luminosite <- gsub("max", "20000", parcels$luminosite)
+##  matrice de corrélation des variables environnementales ##
 
-# Convertir en numérique
-parcels$luminosite <- as.numeric(parcels$luminosite)
-
-# Colonnes contenant les %
-cols <- 10:13
-
-# Retirer les "%" et convertir en numérique
-parcels[cols] <- lapply(parcels[cols], function(x) {
-  x <- gsub("%", "", x)        # retirer le %
-  as.numeric(x)                # convertir en numeric
-})
-
-# Sélection des colonnes et enlevr les NA
+# Sélection des colonnes et enlever les NA
 data_sub <- parcels[, c(6:13)]
-data_sub_clean <- na.omit(data_sub)
 
 # ggpairs
 library(GGally)
 x11()
-ggpairs(data_sub_clean)
+ggpairs(data_sub)
+
+## ACP ##
+
+data_sub_scaled <- scale(data_sub_clean)
+pca <- prcomp(data_sub_scaled)
+autoplot(pca, data = parcels, colour = 'type_paturage')
+
+
+
 ```
 
 ```{r I3}
+
+
 ```
 
 ```{r I4}
@@ -162,6 +184,9 @@ ggpairs(data_sub_clean)
 1 - analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
 
 ```{r II1}
+library(FD)
+fd_indices <- dbFD(traits_matrix, abund_matrix)
+
 ```
 
 ```{r II2}
