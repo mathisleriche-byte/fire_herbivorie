@@ -111,9 +111,9 @@ library(ggplot2)
 library(tibble)
 library(ggeasy)
 
-# tableau abondnace 
+# tableau abondance 
 abund_table <- traits_clean %>%
-  count(type_paturage, espece) %>%                # compter les individus par parcelle et par espèce
+  count(type_paturage, espece) %>%  # compter les individus par parcelle et par espèce
   pivot_wider(names_from = espece,
               values_from = n,
               values_fill = 0)  
@@ -164,11 +164,15 @@ acp1=dudi.pca(parcels_clean[,6:13], scale=T, center=T) # fonction pour faire une
 quartz()
 s.corcircle(acp1$co)
 
+## Permanova ##
+
 
 
 ```
 
 ```{r I3}
+
+# es
 
 
 ```
