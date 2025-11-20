@@ -43,8 +43,9 @@ traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/tra
 
 ```{r I1}
 # nettoyage dataframe traits
-traits_clean <- traits %>%
-  filter(!is.na(espece), espece != "") %>%   # on nettoie
+traits$Commentaire <- NULL # supprime la colonne Commentaire  
+traits_clean <- traits %>% 
+  filter(if_all(everything(), ~ !is.na(.x) & .x != "")) %>% # on enlève toutes les lignes avec une case NA ou une case vide 
   mutate(
     type_paturage = case_when(
       parcelle == "T" ~ "Temoin",
@@ -52,7 +53,7 @@ traits_clean <- traits %>%
       parcelle %in% c("C1", "C2", "C3") ~ "Intensif",
       TRUE ~ NA_character_               # si une parcelle ne correspond à rien
     )
-  )
+    )
 
 # nettoyage dataframe parcels
 
@@ -68,8 +69,11 @@ parcels[cols] <- lapply(parcels[cols], function(x) {
   as.numeric(x)                # convertir en numeric
 })
 # enlever les NA
-data_sub_clean <- na.omit(data_sub)
-
+parcels$commentaires <- NULL # supprime la colonne Commentaire 
+parcels$proportion_spp_dominante <- NULL # supprime la colonne proportion dominante
+parcels <- parcels[, 1:16]
+parcels_clean <- parcels %>% 
+  filter(if_all(everything(), ~ !is.na(.x) & .x != ""))
 str(traits)
 str(parcels)
 
