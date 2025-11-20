@@ -112,7 +112,7 @@ library(tibble)
 library(ggeasy)
 
 # tableau abondnace 
-abund_table <- df_clean %>%
+abund_table <- traits_clean %>%
   count(type_paturage, espece) %>%                # compter les individus par parcelle et par espèce
   pivot_wider(names_from = espece,
               values_from = n,
@@ -143,7 +143,7 @@ p1 <- ggiNEXT(out, type = 1) +
   ggeasy::easy_center_title()
 
 # Afficher le graphique
-X11()
+quartz() # afficher une fenetre graphique à l'extérieur 
 p1
 
 ```
@@ -152,20 +152,17 @@ Nous allons ici nous intéresser à l'influence du type de paturage sur le struc
 
 ```{r I2}
 ##  matrice de corrélation des variables environnementales ##
-
-# Sélection des colonnes et enlever les NA
-data_sub <- parcels[, c(6:13)]
-
-# ggpairs
 library(GGally)
-x11()
-ggpairs(data_sub)
+quartz()
+ggpairs(parcels_clean[, c(6:13)])
+
+# On garde temperature, recouvrement_vegetal, vent et cryptogamique (corrélation faible)
 
 ## ACP ##
-
-data_sub_scaled <- scale(data_sub_clean)
-pca <- prcomp(data_sub_scaled)
-autoplot(pca, data = parcels, colour = 'type_paturage')
+library(ade4)
+acp1=dudi.pca(parcels_clean[,6:13], scale=T, center=T) # fonction pour faire une ACP normee avec ADE4. La fonction a un argument scale, donc pas la peine de le faire plus tôt.
+quartz()
+s.corcircle(acp1$co)
 
 
 
