@@ -271,12 +271,15 @@ legend("topright", legend = levels(dat$type_parcelle),
 
 ## refaire la partie 5) avec les parcelles (C1 C2 C3 2 8 9 Témoin) pour étudier l'effet confondant 
 
-```{r I3}
+```{r I3 - AFC}
 
 
 ```
 
-```{r I4}
+```{r I3 - Permanova}
+```
+
+```{r I4 }
 ```
 
 ```{r I5}
