@@ -47,10 +47,10 @@ traits$Commentaire <- NULL # supprime la colonne Commentaire
 traits_clean <- traits %>% 
   filter(if_all(everything(), ~ !is.na(.x) & .x != "")) %>% # on enlève toutes les lignes avec une case NA ou une case vide 
   mutate(
-    type_paturage = case_when(
-      parcelle == "T" ~ "Temoin",
-      parcelle %in% c("2", "8", "9") ~ "Extensif",
-      parcelle %in% c("C1", "C2", "C3") ~ "Intensif",
+    type_parcelle = case_when(
+      parcelle == "T" ~ "temoin",
+      parcelle %in% c("2", "8", "9") ~ "extensif",
+      parcelle %in% c("C1", "C2", "C3") ~ "intensif",
       TRUE ~ NA_character_               # si une parcelle ne correspond à rien
     )
     )
@@ -150,7 +150,11 @@ p1
 
 Nous allons ici nous intéresser à l'influence du type de paturage sur le structure de la végétation (ACP / Permanova)
 
-```{r I2}
+Pour le graph de l'ACP :
+#- ajouter les pourcentages au axes 1 et 2
+#- réaliser une ACP en gardant que les variables faiblement corrélés 
+
+```{r I2 - ACP}
 ##  matrice de corrélation des variables environnementales ##
 library(GGally)
 quartz()
@@ -164,15 +168,110 @@ acp1=dudi.pca(parcels_clean[,6:13], scale=T, center=T) # fonction pour faire une
 quartz()
 s.corcircle(acp1$co)
 
+```
+
+```{r I2 - Permanova}
+
 ## Permanova ##
 
+# Packages
+library(dplyr)
+library(cluster)   # daisy() pour la distance Gower
+library(vegan)     # adonis2, betadisper, capscale
+library(ggplot2)
 
+# -----------------------------
+# 1) Sous-ensemble & nettoyage
+# -----------------------------
+# On garde uniquement les colonnes utiles
+#vars <- c("recouvrement_vegetal", "cryptogamique", "hauteur_strate", "type_parcelle")
+#stopifnot(all(vars %in% names(parcels)))
+
+dat <- parcels_clean %>%  
+  dplyr::select(ID,recouvrement_vegetal, cryptogamique, hauteur_strate, type_parcelle) %>%  
+  mutate(    #recouvrement_vegetal = as.numeric(recouvrement_vegetal),    # pas nécessaire car déjà en numeric
+             #cryptogamique        = as.numeric(cryptogamique),           # pas nécessaire car déjà en numeric
+             hauteur_strate       = factor(hauteur_strate,                                  
+                                           levels = c("bas", "moyen", "haut"),                                  
+                                           labels = c(1, 2, 3),                                  
+                                           ordered = TRUE),    
+             type_parcelle        = factor(type_parcelle,                                  
+                                           levels = c("temoin", "extensif", "intensif"),
+                                           labels = c(1, 2, 3),                                  
+                                           ordered = TRUE)  
+             )
+
+# --------------------------------------------
+# 2) Distance Gower sur la structure végétale
+# --------------------------------------------
+# daisy gère mixte num/qualitatif ; type=list() permet d'expliciter le traitement nominal
+gower <- cluster::daisy(
+  dat[, c("recouvrement_vegetal", "cryptogamique", "hauteur_strate")],
+  metric = "gower",
+  type = list(
+    # variables nominales
+    nominal = c("hauteur_strate")
+    # si "hauteur_strate" est ordinale et tu veux le respecter, voir "type=list(ordinal = ...)" 
+    # mais Gower ordinal nécessite des scores ou un ordre explicite.
+  )
+)
+gower_dist <- as.dist(gower)
+
+# --------------------------------------------
+# 3) PERMANOVA (adonis2)
+# --------------------------------------------
+set.seed(123)  # reproductibilité des permutations
+adon <- adonis2(gower_dist ~ type_parcelle, data = dat, permutations = 999)
+print(adon)
+
+# Option: prendre en compte un effet "site" en bloc (si tu as une colonne "site")
+# adon <- adonis2(gower_dist ~ type_parcelle, data = dat_clean, permutations = 999, strata = dat_clean$site)
+
+# -----------------------------------------------------
+# 4) Test d'homogénéité des dispersions (betadisper)
+# -----------------------------------------------------
+# Important: la PERMANOVA est sensible aux différences de dispersion entre groupes.
+bd <- betadisper(gower_dist, dat$type_parcelle)
+anova_bd <- anova(bd)
+print(anova_bd)
+
+# Si anova_bd est significatif, prudence: l'effet global peut refléter des dispersions différentes plus que des centroides distincts.
+# Post-hoc des distances aux centroides:
+permutest_bd <- permutest(bd, permutations = 999)
+print(permutest_bd)
+
+# -----------------------------------------------------
+# 5) Visualisation par PCoA ou CAP (ordination)
+# -----------------------------------------------------
+
+# 5a) PCoA (cmdscale) sur la distance Gower
+pcoa <- cmdscale(gower_dist, k = 2, eig = TRUE)
+pcoa_scores <- as.data.frame(pcoa$points)
+colnames(pcoa_scores) <- c("PCoA1", "PCoA2")
+pcoa_scores$type_parcelle <- dat$type_parcelle
+
+ggplot(pcoa_scores, aes(PCoA1, PCoA2, color = type_parcelle)) +
+  geom_point(size = 2) +
+  stat_ellipse(level = 0.95, linewidth = 0.8) +
+  theme_classic() +
+  scale_color_brewer(palette = "Set1") +
+  labs(title = "PCoA sur distance Gower (structure de végétation)",
+       color = "Type de parcelle")
+
+# 5b) CAP (ordination contrainte) — utile pour visualiser l'effet
+# NB: capscale attend une formule "dist ~ constrainte"; avec une distance fournie via 'dist'.
+cap <- capscale(gower_dist ~ type_parcelle, data = dat)
+plot(cap, display = c("sites"), type = "n")
+points(cap, display = "sites", pch = 19, col = as.numeric(dat$type_parcelle))
+ordiellipse(cap, dat$type_parcelle, kind = "sd", conf = 0.95, lwd = 1)
+legend("topright", legend = levels(dat$type_parcelle),
+       col = seq_along(levels(dat$type_parcelle)), pch = 19, bty = "n")
 
 ```
 
-```{r I3}
+## refaire la partie 5) avec les parcelles (C1 C2 C3 2 8 9 Témoin) pour étudier l'effet confondant 
 
-# es
+```{r I3}
 
 
 ```
