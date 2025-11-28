@@ -74,8 +74,8 @@ parcels$proportion_spp_dominante <- NULL # supprime la colonne proportion domina
 parcels <- parcels[, 1:16]
 parcels_clean <- parcels %>% 
   filter(if_all(everything(), ~ !is.na(.x) & .x != ""))
-str(traits)
-str(parcels)
+str(traits_clean)
+str(parcels_clean)
 
 ```
 
@@ -272,6 +272,70 @@ legend("topright", legend = levels(dat$type_parcelle),
 ## refaire la partie 5) avec les parcelles (C1 C2 C3 2 8 9 Témoin) pour étudier l'effet confondant 
 
 ```{r I3 - AFC}
+
+library(dplyr)
+library(tidyr)
+library(forcats)
+library(vegan)
+
+# 1) Construire la matrice communautés
+comm_df <- traits_clean %>%
+  filter(!is.na(espece), espece != "") %>%
+  mutate(n = 1L) %>%
+  group_by(ID, espece) %>%
+  summarise(abond = sum(n), .groups = "drop") %>%
+  pivot_wider(names_from = espece, values_from = abond, values_fill = 0)
+
+# Convertir en data.frame avec rownames = ID
+comm <- as.data.frame(comm_df)
+rownames(comm) <- comm$ID
+comm$ID <- NULL
+
+# Liste des espèces à retirer
+#especes_a_retirer <- c("charpentieri", "brunneus", "campestris", "sylvestris")
+# Supprimer ces colonnes si elles existent
+#comm <- comm[, !(colnames(comm) %in% especes_a_retirer), drop = FALSE]
+# Supprimer quadrats vides et espèces jamais observées
+#comm <- comm[rowSums(comm) > 0, , drop = FALSE]
+#comm <- comm[, colSums(comm) > 0, drop = FALSE]
+
+# 2) Métadonnées alignées
+meta <- traits_clean %>%
+  distinct(ID, type_parcelle) %>%
+  filter(ID %in% rownames(comm)) %>%
+  slice(match(rownames(comm), ID)) %>%
+  mutate(type_parcelle = fct_relevel(as.factor(type_parcelle),
+                                     "temoin", "extensif", "intensif"))
+
+stopifnot(all(meta$ID == rownames(comm)))
+
+# 3) AFC (Correspondence Analysis)
+
+cols <- c("temoin" = "blue", "extensif" = "green", "intensif" = "red") # Palette de couleurs pour les types de parcelle
+
+# AFC
+afc <- cca(comm)
+plot(afc, display = c("sites", "species"), type = "n")
+points(afc, display = "sites", pch = 19, col = cols[meta$type_parcelle]) # Points colorés par type_parcelle
+text(afc, display = "species", cex = 0.7, col = "grey30")# Noms des espèces
+ordiellipse(afc, meta$type_parcelle, kind = "sd", conf = 0.95,# Ellipses avec les mêmes couleurs
+            col = cols[levels(meta$type_parcelle)], lwd = 2)
+legend("topright", legend = levels(meta$type_parcelle), # Légende
+       col = cols[levels(meta$type_parcelle)], pch = 19, bty = "n")
+
+# 4) PERMANOVA sur composition en espèces
+comm_hell <- decostand(comm, method = "hellinger")
+set.seed(123)
+adon <- adonis2(comm_hell ~ meta$type_parcelle, method = "bray", permutations = 999)
+print(adon)
+
+# Vérifier homogénéité des dispersions
+bray <- vegdist(comm_hell, method = "bray")
+bd <- betadisper(bray, meta$type_parcelle)
+anova(bd)
+
+
+
 
 
 ```
