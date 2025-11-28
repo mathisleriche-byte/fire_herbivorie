@@ -323,6 +323,10 @@ ordiellipse(afc, meta$type_parcelle, kind = "sd", conf = 0.95,# Ellipses avec le
 legend("topright", legend = levels(meta$type_parcelle), # Légende
        col = cols[levels(meta$type_parcelle)], pch = 19, bty = "n")
 
+```
+
+```{r I3 - Permanova}
+
 # 4) PERMANOVA sur composition en espèces
 comm_hell <- decostand(comm, method = "hellinger")
 set.seed(123)
@@ -334,13 +338,6 @@ bray <- vegdist(comm_hell, method = "bray")
 bd <- betadisper(bray, meta$type_parcelle)
 anova(bd)
 
-
-
-
-
-```
-
-```{r I3 - Permanova}
 ```
 
 ```{r I4 }
