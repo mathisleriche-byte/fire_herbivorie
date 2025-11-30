@@ -101,6 +101,8 @@ II - diversité fonctionnelle :
 
 ## R analyses
 
+## I - diversité taxonomique
+
 Nous allons ci-dessus réaliser les courbes d'accumulation 
 
 ```{r I1}
@@ -351,9 +353,83 @@ Quelques soient la composition en espèces choisis (toutes ou moins les 4 espèc
 
 Autrement dit, notre échantillonnage ne nous permet de montrer un relation possible.
 
-```{r I4 }
+```{r I4 - CCA}
+
+## ----cca_structure_vegetation, message=FALSE, warning=FALSE, fig.width=7, fig.height=6----
+
+library(vegan)
+library(dplyr)
+library(forcats)
+
+# 1) Préparer la table environnement
+env <- parcels_clean %>%
+  dplyr::select(ID, recouvrement_vegetal, cryptogamique, hauteur_strate, parcelle, type_parcelle) %>%
+  mutate(
+    recouvrement_vegetal = as.numeric(recouvrement_vegetal),
+    cryptogamique        = as.numeric(cryptogamique),
+    hauteur_strate       = fct_relevel(as.factor(hauteur_strate), "basse", "moyenne", "haute"),
+    type_parcelle        = fct_relevel(as.factor(type_parcelle), "temoin", "extensif", "intensif")
+  )
+
+# Alignement avec la matrice communautés
+ids_common <- intersect(rownames(comm), env$ID)
+comm_al    <- comm[ids_common, , drop = FALSE]
+env_al     <- env[match(ids_common, env$ID), , drop = FALSE]
+
+stopifnot(all(env_al$ID == rownames(comm_al)))
+
+# 2) Vérifier colinéarité
+cca_full <- cca(comm_al ~ recouvrement_vegetal + cryptogamique + hauteur_strate, data = env_al)
+vif_vals <- vif.cca(cca_full)
+print(vif_vals)
+
+# 3) Sélection des variables (facultatif)
+set.seed(123)
+cca_step <- ordiR2step(cca(comm_al ~ 1, data = env_al),
+                       scope = formula(cca_full),
+                       direction = "forward",
+                       R2scope = TRUE,
+                       permutations = 999)
+print(cca_step)
+
+# Choisir le modèle final
+cca_mod <- if (inherits(cca_step, "cca")) cca_step else cca_full
+
+# 4) Tests de significativité
+anova_global <- anova.cca(cca_mod, permutations = 999)
+anova_terms  <- anova.cca(cca_mod, by = "term", permutations = 999)
+anova_axes   <- anova.cca(cca_mod, by = "axis", permutations = 999)
+r2_adj       <- RsquareAdj(cca_mod)
+
+cat("\nTest global:\n"); print(anova_global)
+cat("\nEffets par variable:\n"); print(anova_terms)
+cat("\nEffets par axe:\n"); print(anova_axes)
+cat("\nR² ajusté:\n"); print(r2_adj)
+
+# 5) Visualisation
+cols <- c("temoin" = "blue", "extensif" = "green", "intensif" = "red")
+
+plot(cca_mod, scaling = 2, type = "n")
+points(cca_mod, display = "sites", scaling = 2,
+       pch = 19, col = cols[env_al$type_parcelle])
+text(cca_mod, display = "species", scaling = 2, cex = 0.7, col = "grey30")
+
+# Flèches des variables environnementales
+plot(cca_mod, display = "bp", scaling = 2, add = TRUE, col = "black")
+
+# Ellipses par type de parcelle
+ordiellipse(cca_mod, groups = env_al$type_parcelle, display = "sites",
+            scaling = 2, kind = "sd", conf = 0.95,
+            col = cols[levels(env_al$type_parcelle)], lwd = 1.2)
+
+legend("topright", legend = levels(env_al$type_parcelle),
+       col = cols[levels(env_al$type_parcelle)], pch = 19, bty = "n")
 
 ```
+
+ça me sort la même AFC et les modeles CCA me sort des valeurs de 0 (problème quelque part )
+voir si une RDA ne serait pas mieux dans notre cas à vous !!!
+
 
 ```{r anova nichée - post-hoc}
 
@@ -371,22 +447,62 @@ richesse_df <- traits_clean %>%
 head(richesse_df)
 
 # 2) Modèle linéaire mixte (ANOVA nichée)
-mod <- lmer(richesse ~ parcelle + (1|type_parcelle), data = richesse_df)
+
+mod1 <- lmer(richesse ~ type_parcelle + (1|parcelle), data = richesse_df) # effet aléatoire la parcelle (C1 C2 C3 2 8 9 T)
+mod2 <- lmer(richesse ~ parcelle + (1|type_parcelle), data = richesse_df) # effet aléatoire le type_parcelle (témoin extensif intensif)
 
 # 3) Résumé et ANOVA
-summary(mod)
-anova(mod)  # test de l'effet type_parcelle
+summary(mod1)
+summary(mod2)
+anova(mod1) # test de l'effet type_parcelle
+anova(mod2) # test de l'effet parcelle
 
 # 4) Post-hoc avec ajustement Tukey
-posthoc <- emmeans(mod, pairwise ~ type_parcelle, adjust = "tukey")
-posthoc
+posthoc1 <- emmeans(mod1, pairwise ~ type_parcelle, adjust = "tukey")
+posthoc2 <- emmeans(mod2, pairwise ~ parcelle, adjust = "tukey")
+posthoc1
+posthoc2
 
 ```
 
-```{r I6}
+Manque plus qu'à interpréter !
+
+```{r I6 - Comparaison distrib obs vs distrib model random}
+
+library(vegan)
+
+# 1) Matrice communautés (comm_al) déjà préparée
+# 2) Transformation Hellinger pour analyses basées sur distances
+comm_hell <- decostand(comm_al, method = "hellinger")
+
+# 3) Calcul d’un indice observé : variance des distances Bray-Curtis
+bray <- vegdist(comm_hell, method = "bray")
+obs_var <- var(as.vector(bray))
+
+# 4) Null model avec oecosimu()
+# On teste si la variance observée diffère de celle attendue sous randomisation
+set.seed(123)
+null_test <- oecosimu(comm_hell, 
+                      nestfun = function(x) var(as.vector(vegdist(x, "bray"))),
+                      method = "swap", # conserve richesse par site et fréquence par espèce
+                      nsimul = 999)
+print(null_test)
+
+# Résultat : z-score et p-value indiquent si la structuration est différente de l’aléatoire
+
+# 5) Visualisation des distributions simulées vs observée
+hist(null_test$simulated, main = "Null model: variance des distances",
+     xlab = "Variance simulée", col = "lightgrey", border = "white")
+abline(v = null_test$statistic, col = "red", lwd = 2)
+legend("topright", legend = c("Observé"), col = "red", lwd = 2)
+
 ```
 
-1 - analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
+Voir quelques méthode de randomisation on prend (histoire de comparer ce qui est comparable et ne pas mal interpréter)
+
+## 2 - diveristé fonctionnelle 
+
+analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
 
 ```{r II1}
 library(FD)
@@ -396,3 +512,4 @@ fd_indices <- dbFD(traits_matrix, abund_matrix)
 
 ```{r II2}
 ```
+
