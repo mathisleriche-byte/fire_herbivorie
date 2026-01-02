@@ -39,11 +39,31 @@ traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/tra
 ```
 
 ## R nettoyage tableaux de données 
-# nettoyage
 
-```{r I1}
-# nettoyage dataframe traits
-traits$Commentaire <- NULL # supprime la colonne Commentaire  
+```{r nettoyage}
+## nettoyage dataframe traits
+
+traits$Commentaire <- NULL # supprime la colonne Commentaire 
+#régler Tessellana
+traits <- traits %>%
+  mutate(genre = ifelse(genre == "tessellana", "Tessellana", genre))
+#correction noms
+traits <- traits %>%
+  mutate(genre = case_when(
+    espece %in% c("BBM", "biguttulus") ~ "Chorthippus",
+    espece == "lineatus"               ~ "Stenobothrus",
+    TRUE                               ~ genre),
+    sexe  = case_when(
+      espece == "BBM"  ~ "F",
+      espece == "vide" ~ NA_character_,
+      TRUE             ~ sexe),
+    wet_mass = ifelse(espece == "vide", NA_real_, wet_mass))
+#col wet_mass en chr, passage en numérique
+traits <- traits %>%
+  mutate(wet_mass = as.numeric(trimws(wet_mass)))
+#créer colonne nom scientifique complet
+traits <- traits %>% mutate(Nom = paste(genre, espece, sep = " "))
+
 traits_clean <- traits %>% 
   filter(if_all(everything(), ~ !is.na(.x) & .x != "")) %>% # on enlève toutes les lignes avec une case NA ou une case vide 
   mutate(
@@ -52,10 +72,9 @@ traits_clean <- traits %>%
       parcelle %in% c("2", "8", "9") ~ "extensif",
       parcelle %in% c("C1", "C2", "C3") ~ "intensif",
       TRUE ~ NA_character_               # si une parcelle ne correspond à rien
-    )
-    )
+    ))
 
-# nettoyage dataframe parcels
+## nettoyage dataframe parcels
 
 # Remplacer "max" par 20000 dans luminosité
 parcels$luminosite <- gsub("max", "20000", parcels$luminosite)
@@ -68,6 +87,18 @@ parcels[cols] <- lapply(parcels[cols], function(x) {
   x <- gsub("%", "", x)        # retirer le %
   as.numeric(x)                # convertir en numeric
 })
+# mettre plantain à place de plantain lancéolé
+library(dplyr)
+library(stringr)
+parcels <- parcels %>%
+  mutate(
+    espece_dominante = if_else(
+      str_starts(espece_dominante, "Plantain"),
+      "Plantain",
+      espece_dominante
+    )
+  )
+
 # enlever les NA
 parcels$commentaires <- NULL # supprime la colonne Commentaire 
 parcels$proportion_spp_dominante <- NULL # supprime la colonne proportion dominante
@@ -76,6 +107,8 @@ parcels_clean <- parcels %>%
   filter(if_all(everything(), ~ !is.na(.x) & .x != ""))
 str(traits_clean)
 str(parcels_clean)
+
+rm(parcels, traits) # enlever tableaux bruts pour faire de la place
 
 ```
 
@@ -498,18 +531,642 @@ legend("topright", legend = c("Observé"), col = "red", lwd = 2)
 
 ```
 
-Voir quelques méthode de randomisation on prend (histoire de comparer ce qui est comparable et ne pas mal interpréter)
+Voir quelle méthode de randomisation on prend (histoire de comparer ce qui est comparable et ne pas mal interpréter)
 
 ## 2 - diveristé fonctionnelle 
 
 analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
 
-```{r II1}
+```{r}
+# Vérifier correspondance des IDs
+anti_join(traits_clean %>% distinct(type_parcelle), parcels_clean %>% distinct(type_parcelle), by="type_parcelle")
+anti_join(parcels_clean %>% distinct(type_parcelle), traits_clean %>% distinct(type_parcelle), by="type_parcelle")
+```
+
+
+```{r}
+
+
+##### ============================================================
+##### MATRICES : "type_parcelle × espèce"  et  "espèce × traits"
+##### + CWM / CWV + indices de diversité fonctionnelle (FD::dbFD)
+#####  (version corrigée sans warning de tibbles)
+##### ============================================================
+
+# Packages
+needed_packages <- c("dplyr","tidyr","stringr","FD","forcats")
+to_install <- setdiff(needed_packages, installed.packages()[, "Package"])
+if (length(to_install) > 0) install.packages(to_install, dependencies = TRUE)
+invisible(lapply(needed_packages, library, character.only = TRUE))
+
+# 1) Harmonisation minimale --------------------------------------
+
+traits_clean2 <- traits_clean %>%
+  mutate(
+    Nom = if_else(!is.na(Nom) & Nom != "",
+                  Nom, stringr::str_c(genre, espece, sep = " ")),
+    Nom = stringr::str_squish(Nom),
+    type_parcelle = factor(type_parcelle)
+  )
+
+# 2) Matrice type_parcelle × espèce ------------------------------
+
+# Comptage d'individus par espèce et type de parcelle
+abund_tp <- traits_clean2 %>%
+  count(type_parcelle, Nom, name = "abundance")
+
+# Format large (tibble au départ)
+mat_tp_sp_tbl <- abund_tp %>%
+  tidyr::pivot_wider(
+    names_from = Nom,
+    values_from = abundance,
+    values_fill = 0
+  )
+
+# Conversion en data.frame AVANT de poser rownames (évite le warning)
+abund_df <- as.data.frame(mat_tp_sp_tbl)
+
+# Définir rownames puis retirer la colonne de facteur
+rownames(abund_df) <- as.character(abund_df$type_parcelle)
+abund_df$type_parcelle <- NULL
+
+# Convertir en matrice (site = type_parcelle ; colonnes = espèces)
+abund_mat <- as.matrix(abund_df)
+
+# 3) Matrice espèces × traits ------------------------------------
+
+trait_cols <- c("body_length","wet_mass","wing_length",
+                "wing_width","femur_length","femur_width","leg_length")
+
+traits_species_df <- traits_clean2 %>%
+  group_by(Nom) %>%
+  summarise(across(all_of(trait_cols), ~mean(.x, na.rm = TRUE)),
+            .groups = "drop") %>%
+  mutate(
+    wet_mass = log1p(wet_mass)  # log-transform recommandé pour la masse
+  ) %>%
+  as.data.frame()
+
+# Définir rownames (ici c'est un data.frame classique -> OK)
+rownames(traits_species_df) <- traits_species_df$Nom
+traits_species_df$Nom <- NULL
+
+# Convertir en matrice (espèce × traits)
+traits_mat <- as.matrix(traits_species_df)
+
+# 4) Alignement des espèces entre les deux matrices --------------
+
+common_sp <- intersect(colnames(abund_mat), rownames(traits_mat))
+abund_mat2  <- abund_mat[,  common_sp, drop = FALSE]
+traits_mat2 <- traits_mat[common_sp, , drop = FALSE]
+
+# 5) CWM et CWV (pondérés par abondance) -------------------------
+
+# Poids relatifs (par type_parcelle)
+row_totals <- rowSums(abund_mat2)
+w <- sweep(abund_mat2, 1, row_totals, FUN = "/")
+
+# CWM (type_parcelle × trait)
+CWM_mat <- w %*% traits_mat2
+
+# CWV (variance pondérée par type_parcelle et par trait)
+weighted_var <- function(wi, xi, mu) {
+  sum(wi * (xi - mu)^2, na.rm = TRUE)
+}
+
+CWV_mat <- matrix(NA_real_,
+                  nrow = nrow(w),
+                  ncol = ncol(traits_mat2),
+                  dimnames = list(rownames(w), colnames(traits_mat2)))
+
+for (i in seq_len(nrow(w))) {
+  wi <- w[i, ]
+  if (isTRUE(sum(wi, na.rm = TRUE) == 0)) next
+  for (j in seq_len(ncol(traits_mat2))) {
+    xj <- traits_mat2[, j]
+    mu <- CWM_mat[i, j]
+    CWV_mat[i, j] <- weighted_var(wi, xj, mu)
+  }
+}
+
+# Conversion en data.frames pour impression/export éventuel
+CWM <- as.data.frame(CWM_mat)
+CWV <- as.data.frame(CWV_mat)
+
+# 6) Indices de diversité fonctionnelle (FRic, FEve, FDiv, RaoQ, FDis)
+
+set.seed(123)
+fd <- FD::dbFD(
+  x = traits_mat2,
+  a = abund_mat2,
+  w.abun = TRUE,
+  stand.x = TRUE,
+  calc.FRic = TRUE,
+  corr = "cailliez",   # correction distances non-euclidiennes
+  messages = TRUE
+)
+
+indices_FD <- data.frame(
+  type_parcelle = rownames(abund_mat2),
+  FRic = fd$FRic,
+  FEve = fd$FEve,
+  FDiv = fd$FDiv,
+  RaoQ = fd$RaoQ,
+  FDis = fd$FDis,
+  row.names = NULL
+)
+
+# 7) Affichages utiles -------------------------------------------
+
+cat("\n=== MATRICE type_parcelle × espèce ===\n")
+print(abund_mat2)
+
+cat("\n=== MATRICE espèces × traits ===\n")
+print(traits_mat2)
+
+cat("\n=== CWM (moyennes pondérées des traits par type_parcelle) ===\n")
+print(CWM)
+
+cat("\n=== CWV (variances pondérées des traits par type_parcelle) ===\n")
+print(CWV)
+
+cat("\n=== Indices de diversité fonctionnelle (FRic, FEve, FDiv, RaoQ, FDis) ===\n")
+print(indices_FD)
+
+# 8) (Optionnel) Export CSV propre sans rownames ------------------
+# write.csv(CWM, "CWM_type_parcelle.csv", row.names = TRUE)
+# write.csv(CWV, "CWV_type_parcelle.csv", row.names = TRUE)
+# write.csv(indices_FD, "indices_FD_type_parcelle.csv", row.names = FALSE)
+
+##### ============================================================
+##### FIN DU SCRIPT
+##### ============================================================
+
+```
+
+```{r conditions d'applications}
+```
+
+```{r test entre parcelle/ GLMM / LMM}
+##### =======================================================================
+#####  CWM/CWV (LMM + ANOVA) & Indices FD (FRic, FEve, FDiv, RaoQ, FDis)
+#####  par type_parcelle, avec graphiques
+##### =======================================================================
+
+## 0) Packages ----
+needed_packages <- c(
+  "dplyr","tidyr","stringr","lubridate",
+  "FD","lme4","lmerTest","broom.mixed",
+  "emmeans","multcomp","ggplot2","forcats","purrr"
+)
+to_install <- setdiff(needed_packages, installed.packages()[, "Package"])
+if (length(to_install) > 0) install.packages(to_install, dependencies = TRUE)
+invisible(lapply(needed_packages, library, character.only = TRUE))
+
+## 1) Paramètres ----
+trait_cols <- c("body_length","wet_mass","wing_length","wing_width",
+                "femur_length","femur_width","leg_length")
+reference_type <- "temoin"  # change si tu veux un autre niveau de référence
+
+## 2) Préparation des données ----
+traits_clean2 <- traits_clean %>%
+  mutate(
+    # Nom d'espèce
+    Nom = if_else(!is.na(Nom) & Nom != "", Nom, stringr::str_c(genre, espece, sep = " ")),
+    Nom = stringr::str_squish(Nom),
+    # Date
+    # date = lubridate::dmy(date),
+    # Facteur type_parcelle
+    type_parcelle = forcats::fct_relevel(factor(type_parcelle), reference_type)
+  )
+
+# Métadonnées par ID
+meta_by_ID <- traits_clean2 %>%
+  distinct(ID, type_parcelle, date)
+
+## 3) Matrices au niveau ID (site) ----
+# Abondances ID × espèce (à partir des individus)
+abund_ID_tbl <- traits_clean2 %>%
+  count(ID, Nom, name = "abundance") %>%
+  group_by(ID) %>% mutate(total = sum(abundance)) %>% ungroup()
+
+abund_ID_wide_tbl <- abund_ID_tbl %>%
+  select(ID, Nom, abundance) %>%
+  tidyr::pivot_wider(names_from = Nom, values_from = abundance, values_fill = 0)
+
+# Data.frame + rownames
+abund_ID_df <- as.data.frame(abund_ID_wide_tbl)
+rownames(abund_ID_df) <- abund_ID_df$ID
+abund_ID_df$ID <- NULL
+abund_ID <- as.matrix(abund_ID_df)
+
+# Matrice espèce × traits (moyenne par espèce)
+traits_species_df <- traits_clean2 %>%
+  group_by(Nom) %>%
+  summarise(across(all_of(trait_cols), ~mean(.x, na.rm = TRUE)), .groups = "drop") %>%
+  mutate(wet_mass = log1p(wet_mass)) %>%           # log de la masse recommandé
+  as.data.frame()
+rownames(traits_species_df) <- traits_species_df$Nom
+traits_species_df$Nom <- NULL
+traits_mat <- as.matrix(traits_species_df)
+
+# Alignement espèces
+common_sp <- intersect(colnames(abund_ID), rownames(traits_mat))
+abund_ID2  <- abund_ID[,  common_sp, drop = FALSE]
+traits_mat2 <- traits_mat[common_sp, , drop = FALSE]
+
+# Supprimer les sites sans individus (somme = 0)
+non_empty <- rowSums(abund_ID2) > 0
+abund_ID2 <- abund_ID2[non_empty, , drop = FALSE]
+meta_by_ID <- meta_by_ID %>% filter(ID %in% rownames(abund_ID2))
+
+## 4) CWM & CWV par ID ----
+row_totals <- rowSums(abund_ID2)
+w <- sweep(abund_ID2, 1, row_totals, FUN = "/")
+
+# CWM (ID × trait)
+CWM_mat <- w %*% traits_mat2
+
+# CWV (variance pondérée)
+weighted_var <- function(wi, xi, mu) sum(wi * (xi - mu)^2, na.rm = TRUE)
+
+CWV_mat <- matrix(NA_real_, nrow = nrow(w), ncol = ncol(traits_mat2),
+                  dimnames = list(rownames(w), colnames(traits_mat2)))
+for (i in seq_len(nrow(w))) {
+  wi <- w[i, ]
+  if (sum(wi, na.rm = TRUE) == 0) next
+  for (j in seq_len(ncol(traits_mat2))) {
+    xj <- traits_mat2[, j]
+    mu <- CWM_mat[i, j]
+    CWV_mat[i, j] <- weighted_var(wi, xj, mu)
+  }
+}
+
+# Long format pour modèles/graphes
+CWM_long <- CWM_mat %>%
+  as.data.frame() %>% tibble::rownames_to_column("ID") %>%
+  tidyr::pivot_longer(-ID, names_to = "trait", values_to = "CWM") %>%
+  left_join(meta_by_ID, by = "ID")
+
+CWV_long <- CWV_mat %>%
+  as.data.frame() %>% tibble::rownames_to_column("ID") %>%
+  tidyr::pivot_longer(-ID, names_to = "trait", values_to = "CWV") %>%
+  left_join(meta_by_ID, by = "ID")
+
+CWM_CWV_long <- left_join(CWM_long, CWV_long, by = c("ID","trait","type_parcelle","date"))
+
+## 5) Modèles LMM pour CWM/CWV ----
+# LMM pour chaque trait, effet fixe type_parcelle, aléatoire date
+run_LMM <- function(df, y = c("CWM","CWV")) {
+  y <- match.arg(y)
+  dat <- df %>% filter(!is.na(.data[[y]]), !is.na(type_parcelle), !is.na(date))
+  if (y == "CWV") dat <- dat %>% mutate(resp = log1p(CWV)) else dat <- dat %>% mutate(resp = CWM)
+  m <- lmer(resp ~ type_parcelle + (1|date), data = dat, REML = TRUE)
+  out <- broom.mixed::tidy(m, effects = "fixed") %>% filter(term != "(Intercept)")
+  list(model = m, table = out)
+}
+
+# Appliquer par trait
+res_lmm_cwm <- CWM_CWV_long %>%
+  group_by(trait) %>%
+  group_map(~{
+    fit <- run_LMM(.x, "CWM")
+    tibble(trait = unique(.x$trait), fit = list(fit$model), table = list(fit$table %>% mutate(response="CWM")))
+  }) %>% bind_rows()
+
+res_lmm_cwv <- CWM_CWV_long %>%
+  group_by(trait) %>%
+  group_map(~{
+    fit <- run_LMM(.x, "CWV")
+    tibble(trait = unique(.x$trait), fit = list(fit$model), table = list(fit$table %>% mutate(response="CWV")))
+  }) %>% bind_rows()
+
+res_tables <- bind_rows(res_lmm_cwm$table, res_lmm_cwv$table) %>%
+  group_by(response) %>%
+  mutate(p_adj = p.adjust(p.value, method = "BH")) %>%
+  ungroup()
+
+cat("\n=== Résultats LMM (CWM & CWV) avec correction BH ===\n")
+print(res_tables %>% arrange(response, p_adj), n = Inf)
+
+## 6) Mini‑ANOVA (one‑way, sans aléatoire) + Post‑hoc emmeans ----
+# On utilise les mêmes données par ID, par trait.
+oneway_anova_by_trait <- function(df, y = c("CWM","CWV")) {
+  y <- match.arg(y)
+  dat <- df %>% filter(!is.na(.data[[y]]))
+  if (y == "CWV") dat <- dat %>% mutate(resp = log1p(CWV)) else dat <- dat %>% mutate(resp = CWM)
+  mod <- lm(resp ~ type_parcelle, data = dat)
+  aov_tab <- anova(mod)
+  emm <- emmeans(mod, ~ type_parcelle)
+  posthoc <- pairs(emm, adjust = "tukey") %>% summary(infer = TRUE)
+  list(aov = aov_tab, emm = emm, posthoc = posthoc)
+}
+
+# Exemple : tout faire et stocker (tu peux inspecter trait par trait)
+anova_results <- CWM_CWV_long %>%
+  group_by(trait) %>%
+  group_map(~{
+    list(
+      trait = unique(.x$trait),
+      CWM   = oneway_anova_by_trait(.x, "CWM"),
+      CWV   = oneway_anova_by_trait(.x, "CWV")
+    )
+  })
+
+cat("\n=== Exemple impression ANOVA + Tukey pour le premier trait ===\n")
+if (length(anova_results) > 0) {
+  first_res <- anova_results[[1]]
+  cat("Trait:", first_res$trait, "\n")
+  print(first_res$CWM$aov)
+  print(first_res$CWM$posthoc)
+  print(first_res$CWV$aov)
+  print(first_res$CWV$posthoc)
+}
+
+## 7) Indices de diversité fonctionnelle par ID (FD::dbFD) ----
+set.seed(123)
+fd <- FD::dbFD(
+  x = traits_mat2,
+  a = abund_ID2,
+  w.abun = TRUE, stand.x = TRUE, calc.FRic = TRUE,
+  corr = "cailliez", messages = TRUE
+)
+
+indices_ID <- data.frame(
+  ID   = rownames(abund_ID2),
+  FRic = fd$FRic,
+  FEve = fd$FEve,
+  FDiv = fd$FDiv,
+  RaoQ = fd$RaoQ,
+  FDis = fd$FDis,
+  row.names = NULL
+) %>%
+  left_join(meta_by_ID, by = "ID")
+
+# LMM indices
+fit_index_LMM <- function(df, index) {
+  dat <- df %>% filter(!is.na(.data[[index]]))
+  m <- lmer(as.formula(paste(index, "~ type_parcelle + (1|date)")), data = dat, REML = TRUE)
+  tbl <- broom.mixed::tidy(m, effects = "fixed") %>% filter(term != "(Intercept)") %>%
+    mutate(index = index)
+  list(model = m, table = tbl)
+}
+
+res_fd_list <- lapply(c("FRic","FEve","FDiv","RaoQ","FDis"), function(ix){
+  fit_index_LMM(indices_ID, ix)
+})
+res_fd_tbl <- bind_rows(lapply(res_fd_list, `[[`, "table")) %>%
+  mutate(p_adj = p.adjust(p.value, method = "BH"))
+
+cat("\n=== Résultats LMM indices FD (correction BH) ===\n")
+print(res_fd_tbl %>% arrange(p_adj), n = Inf)
+
+# Mini‑ANOVA + post‑hoc pour indices
+anova_fd <- lapply(c("FRic","FEve","FDiv","RaoQ","FDis"), function(ix){
+  dat <- indices_ID %>% filter(!is.na(.data[[ix]]))
+  mod <- lm(as.formula(paste(ix, "~ type_parcelle")), data = dat)
+  aov_tab <- anova(mod)
+  emm <- emmeans(mod, ~ type_parcelle)
+  posthoc <- pairs(emm, adjust = "tukey") %>% summary(infer = TRUE)
+  list(index = ix, aov = aov_tab, posthoc = posthoc)
+})
+
+cat("\n=== Exemple impression ANOVA + Tukey pour indices (premier index) ===\n")
+print(anova_fd[[1]]$index)
+print(anova_fd[[1]]$aov)
+print(anova_fd[[1]]$posthoc)
+
+```
+
+```{r ggplot}
+## 8) Graphiques ----
+
+# (A) CWM par trait et type_parcelle
+p_cwm <- ggplot(CWM_CWV_long, aes(x = type_parcelle, y = CWM, fill = type_parcelle)) +
+  geom_violin(alpha = .35, width = .9, trim = FALSE) +
+  geom_boxplot(width = .18, outlier.shape = NA) +
+  geom_jitter(width = .08, alpha = .35, size = 1) +
+  facet_wrap(~ trait, scales = "free_y") +
+  labs(x = "Type de parcelle", y = "CWM (moyenne pondérée)",
+       title = "CWM par type de parcelle (au niveau ID)") +
+  theme_bw() + guides(fill = "none")
+
+# (B) CWV par trait et type_parcelle
+p_cwv <- ggplot(CWM_CWV_long, aes(x = type_parcelle, y = CWV, fill = type_parcelle)) +
+  geom_violin(alpha = .35, width = .9, trim = FALSE) +
+  geom_boxplot(width = .18, outlier.shape = NA) +
+  geom_jitter(width = .08, alpha = .35, size = 1) +
+  facet_wrap(~ trait, scales = "free_y") +
+  labs(x = "Type de parcelle", y = "CWV (variance pondérée)",
+       title = "CWV par type de parcelle (au niveau ID)") +
+  theme_bw() + guides(fill = "none")
+
+# (C) Indices FD
+indices_long <- indices_ID %>%
+  tidyr::pivot_longer(c(FRic, FEve, FDiv, RaoQ, FDis),
+                      names_to = "index", values_to = "value")
+
+p_fd <- ggplot(indices_long, aes(x = type_parcelle, y = value, fill = type_parcelle)) +
+  geom_violin(alpha = .35, width = .9, trim = FALSE) +
+  geom_boxplot(width = .18, outlier.shape = NA) +
+  geom_jitter(width = .08, alpha = .35, size = 1) +
+  facet_wrap(~ index, scales = "free_y") +
+  labs(x = "Type de parcelle", y = "Valeur de l'indice",
+       title = "Indices de diversité fonctionnelle par type de parcelle (au niveau ID)") +
+  theme_bw() + guides(fill = "none")
+
+print(p_cwm); print(p_cwv); print(p_fd)
+
+## 9) (Optionnel) Export des résultats ----
+# write.csv(CWM_CWV_long, "CWM_CWV_par_ID.csv", row.names = FALSE)
+# write.csv(res_tables, "LMM_CWM_CWV_resultats.csv", row.names = FALSE)
+# write.csv(indices_ID, "indices_FD_par_ID.csv", row.names = FALSE)
+# write.csv(res_fd_tbl, "LMM_indices_FD_resultats.csv", row.names = FALSE)
+
+##### =======================================================================
+#####  FIN DU SCRIPT
+##### =======================================================================
+
+```
+
+
+
+# partie Titouan
+
+## 2. Diversité fonctionnelle #### 
+
+Analyse des 3 indices de diversité fonctionnelle (richesse, équitabilité, divergence)
+
+```{r importer données + package}
 library(FD)
+library(dplyr)
+library(ggplot2)
+library(tidyverse)
+
+ort <- traits_clean
+quad <- parcels_clean
+
+```
+
+```{r faire les matrices pour FD}
+abund_matrix <- ort %>%
+  filter(Nom != "Vide vide") %>%
+  count(type_parcelle, Nom) %>%
+  pivot_wider(names_from = Nom, values_from = n, values_fill = 0) %>%
+  column_to_rownames("type_parcelle")
+
+# matrice de trait
+traits_matrix <- ort %>%
+  filter(Nom != "Vide vide") %>%
+  group_by(Nom) %>%
+  summarise(across(c(body_length, wing_length, femur_length, femur_width, leg_length),
+                   ~mean(.x, na.rm = TRUE)), .groups="drop") %>%
+  column_to_rownames("Nom")
+
+abund_matrix <- abund_matrix[, rownames(traits_matrix)]
+```
+
+```{r calcul FD indices}
 fd_indices <- dbFD(traits_matrix, abund_matrix)
 
+names(fd_indices)
+
+# sortir tous les indices
+traitFD <- do.call(cbind, fd_indices)
+traitFD <- as.data.frame(t(traitFD)) # les mettre en df facilement lisible (col = traitement)
+
+# mettre nom plus complet
+nouveaux_noms <- c(
+  "Species Richness",       # nbsp
+  "Singularity",            # sing.sp
+  "Functional Richness",    # FRic
+  "Qualitative FRic",       # qual.FRic
+  "Functional Eveness",     # FEve
+  "Functional Divergence",  # FDiv
+  "Functional Dispersion",  # FDis
+  "Functional Entropy",     # RaoQ
+  "CWM body_length",        # CWM.body_length
+  "CWM wing_length",        # CWM.wing_length
+  "CWM femur_length",       # CWM.femur_length
+  "CWM femur_width",        # CWM.femur_width
+  "CWM leg_length")         # CWM.leg_length
+
+# vérifier que le nombre de lignes correspond
+stopifnot(length(nouveaux_noms) == nrow(traitFD)) # ok
+
+# renommer les lignes
+rownames(traitFD) <- nouveaux_noms
 ```
 
-```{r II2}
+On a les indices fonctionnels + CWM par traitement (traitFD), maintenant test de LMM avec quadrats + parametres environnementaux.
+
+```{r}
+traits_matrix <- ort %>%
+  dplyr::filter(Nom != "Vide vide") %>%
+  dplyr::select(Nom, body_length, wing_length, femur_length, femur_width, leg_length) %>%
+  dplyr::group_by(Nom) %>%
+  dplyr::summarise(across(everything(), ~mean(.x, na.rm=TRUE))) %>%
+  tibble::column_to_rownames("Nom")
+
+# matrice abondance par quadrat
+abund_matrix2 <- ort %>%
+  filter(Nom != "Vide vide") %>%
+  count(parcelle, Nom) %>%
+  pivot_wider(names_from = Nom, values_from = n, values_fill = 0) %>%
+  column_to_rownames("parcelle")
+
+# Réordonner abond_matrix pour correspondre Ã  traits_matrix
+abund_matrix2 <- abund_matrix2[, rownames(traits_matrix)]
+
+# calcul indices fonctionnels par quadrat
+fd_indices2 <- dbFD(traits_matrix, abund_matrix2)
+
+# sortir tous les indices
+traitFD2<-do.call(cbind, fd_indices2)
+traitFD2 <- as.data.frame(t(traitFD2)) # les mettre en df facilement lisible (col = traitement)
+
+# mettre nom plus complet
+nouveaux_noms <- c(
+  "Species Richness",       # nbsp
+  "Singularity",           # sing.sp
+  "Functional Richness",    # FRic
+  "Qualitative FRic",       # qual.FRic
+  "Functional Eveness",     # FEve
+  "Functional Divergence",  # FDiv
+  "Functional Dispersion",  # FDis
+  "Functional Entropy",     # RaoQ
+  "CWM body_length",        # CWM.body_length
+  "CWM wing_length",        # CWM.wing_length
+  "CWM femur_length",       # CWM.femur_length
+  "CWM femur_width",        # CWM.femur_width
+  "CWM leg_length")         # CWM.leg_length
+
+# vérifier que le nombre de lignes correspond
+stopifnot(length(nouveaux_noms) == nrow(traitFD2)) #ok
+
+# renommer les lignes
+rownames(traitFD2) <- nouveaux_noms
 ```
+
+```{r}
+# transformer CWM + indices en format long
+fd_long2 <- fd_indices2$CWM %>%              # ou combiner avec autres indices
+  rownames_to_column("parcelle") %>%       # maintenant les lignes = parcelles
+  pivot_longer(-parcelle, names_to="indice", values_to="valeur") %>%
+  # ajouter le traitement correspondant à chaque parcelle
+  left_join(ort %>% select(parcelle, type_parcelle) %>% distinct(parcelle, .keep_all=TRUE),
+            by = "parcelle")
+
+```
+
+# test
+
+```{r analylse des indices}
+# indices que tu veux tester
+indices <- c("nbsp", "FEve", "FDiv")  # Species Richness, Evenness, Divergence
+
+# test de normalité par traitement
+library(rstatix)
+
+fd_long <- traitFD %>%
+  rownames_to_column("indice") %>%   # transforme les lignes en colonne "indice"
+  pivot_longer(cols = c(extensif, intensif, temoin),
+               names_to = "traitement",
+               values_to = "valeur")
+
+# normalité
+indices_test <- c("Species Richness", "Functional Eveness", "Functional Divergence")
+
+fd_long %>%
+  filter(indice %in% indices_test) %>%
+  group_by(indice) %>%
+  summarise(shapiro_p = shapiro.test(valeur)$p.value) # divergence fonctionnelle pas normale
+```
+
+```{r LMM}
+library(lme4)
+library(lmerTest)
+
+lmm_FEve <- lmer(valeur[indice=="Functional Eveness"] ~ traitement + (1|parcelle), data = fd_long)
+anova(lmm_FEve)
+
+lmm_nbsp <- lmer(valeur[indice=="Species Richness"] ~ traitement + (1|parcelle), data = fd_long)
+anova(lmm_nbsp)
+
+kruskal.test(valeur ~ traitement, data = fd_long %>% filter(indice=="Functional Divergence"))
+
+```
+
+```{r ggplot}
+ggplot(fd_long %>% filter(indice %in% indices_test),
+       aes(x=traitement, y=valeur, color=indice)) +
+  geom_point(position=position_jitter(width=0.2), size=3) +
+  theme_minimal() +
+  facet_grid(~indice)+
+  labs(y="Valeur de l'indice", x="Traitement")
+```
+
+
+
+
 
