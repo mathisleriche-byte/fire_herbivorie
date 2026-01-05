@@ -2,9 +2,11 @@
 title: "Analyses Fire Herbivorie"
 author: "Léo Gentile"
 date: "2025-11-05"
-output: html_document
-editor_options: 
-  markdown: 
+output:
+  pdf_document: default
+  html_document: default
+editor_options:
+  markdown:
     wrap: 72
 ---
 
