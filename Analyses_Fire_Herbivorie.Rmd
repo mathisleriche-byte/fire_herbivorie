@@ -22,6 +22,7 @@ library(zoo) library(dplyr) library(lubridate)
 ## R Datas
 
 ```{r datas}
+setwd("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses")
 parcels <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/parcels.csv", sep = ";", dec = ".", h=T)
 traits <- read.csv("/Users/leogentile/Desktop/Projet FIRE/Partie M2/analyses/traits_fonctionnels_use.csv", sep = ";", dec = ".", h=T)
 ```
@@ -358,6 +359,7 @@ meta <- traits_clean %>%
 stopifnot(all(meta$ID == rownames(comm)))
 
 # 3) AFC (Correspondence Analysis)
+afc <- cca(comm)
 
 cols <- c("temoin" = "blue", "extensif" = "green", "intensif" = "red") # Palette de couleurs pour les types de parcelle
 
@@ -551,9 +553,6 @@ p <- ggplot(sites_df, aes(x = CA1, y = CA2, color = type_parcelle)) +
   guides(color = guide_legend(override.aes = list(size = 4, shape = 19)))
 
 print(p)
-``
-
-
 
 ```
 
@@ -587,7 +586,7 @@ la lumière de ces résultats, on ne peut pas rejetté l'hypothèse H0 qui
 est que le type de paturage n'a pas d'effet sur le diversité taxonomique
 des orthoptères.
 
-Autrement dit, notre échantillonnage ne nous permet de montrer un
+Autrement dit, notre échantillonnage ne nous permet pas de montrer une
 relation possible.
 
 ```{r I4 - CCA}
@@ -644,23 +643,23 @@ cat("\nEffets par axe:\n"); print(anova_axes)
 cat("\nR² ajusté:\n"); print(r2_adj)
 
 # 5) Visualisation
-cols <- c("temoin" = "blue", "extensif" = "green", "intensif" = "red")
+#cols <- c("temoin" = "blue", "extensif" = "green", "intensif" = "red")
 
-plot(cca_mod, scaling = 2, type = "n")
-points(cca_mod, display = "sites", scaling = 2,
-       pch = 19, col = cols[env_al$type_parcelle])
-text(cca_mod, display = "species", scaling = 2, cex = 0.7, col = "grey30")
+#plot(cca_mod, scaling = 2, type = "n")
+#points(cca_mod, display = "sites", scaling = 2,
+#       pch = 19, col = cols[env_al$type_parcelle])
+#text(cca_mod, display = "species", scaling = 2, cex = 0.7, col = "grey30")
 
 # Flèches des variables environnementales
-plot(cca_mod, display = "bp", scaling = 2, add = TRUE, col = "black")
+#plot(cca_mod, display = "bp", scaling = 2, add = TRUE, col = "black")
 
 # Ellipses par type de parcelle
-ordiellipse(cca_mod, groups = env_al$type_parcelle, display = "sites",
-            scaling = 2, kind = "sd", conf = 0.95,
-            col = cols[levels(env_al$type_parcelle)], lwd = 1.2)
+#ordiellipse(cca_mod, groups = env_al$type_parcelle, display = "sites",
+#            scaling = 2, kind = "sd", conf = 0.95,
+#            col = cols[levels(env_al$type_parcelle)], lwd = 1.2)
 
-legend("topright", legend = levels(env_al$type_parcelle),
-       col = cols[levels(env_al$type_parcelle)], pch = 19, bty = "n")
+#legend("topright", legend = levels(env_al$type_parcelle),
+#       col = cols[levels(env_al$type_parcelle)], pch = 19, bty = "n")
 
 ```
 
@@ -668,7 +667,7 @@ legend("topright", legend = levels(env_al$type_parcelle),
 (problème quelque part ) voir si une RDA ne serait pas mieux dans notre
 cas à vous !!!
 
-```{r anova nichée - post-hoc}
+```{r regression lineaire multiple - anova nichée}
 
 library(dplyr)
 library(lme4)
@@ -683,26 +682,34 @@ richesse_df <- traits_clean %>%
 # Vérifier la structure
 head(richesse_df)
 
-# 2) Modèle linéaire mixte (ANOVA nichée)
+# 2) modèle régression linéaire multiple
+richesse_df$parcelle <- as.factor(richesse_df$parcelle)
+richesse_df$parcelle <- relevel(richesse_df$parcelle, ref = "T")
+
+mod <- lm(richesse ~ parcelle + type_parcelle, data = richesse_df)
+summary(mod)
+anova(mod)
+drop1(mod)
+# 3) Modèle linéaire mixte (ANOVA nichée)
 
 mod1 <- lmer(richesse ~ type_parcelle + (1|parcelle), data = richesse_df) # effet aléatoire la parcelle (C1 C2 C3 2 8 9 T)
 mod2 <- lmer(richesse ~ parcelle + (1|type_parcelle), data = richesse_df) # effet aléatoire le type_parcelle (témoin extensif intensif)
 
-# 3) Résumé et ANOVA
+# 4) Résumé et ANOVA
 summary(mod1)
 summary(mod2)
 anova(mod1) # test de l'effet type_parcelle
 anova(mod2) # test de l'effet parcelle
 
-# 4) Post-hoc avec ajustement Tukey
-posthoc1 <- emmeans(mod1, pairwise ~ type_parcelle, adjust = "tukey")
-posthoc2 <- emmeans(mod2, pairwise ~ parcelle, adjust = "tukey")
-posthoc1
-posthoc2
-
 ```
 
-Manque plus qu'à interpréter !
+Tout d'abord on réalise une regressions linéaire multiple (et donc en considèrant qu'il n'y a pas d'effet aléatoire).
+Sauf que le résultat est très étonnant, le témoin la 1ere parcelle d'extensif et la 1ère d'intensif sont significatif mais pas le reste.
+
+En meme temps, les parcelles (T C1 C2 C3 2 8 9) sont nichés au sein de type de parcelle (temoin (T), extensif(2, 8, 9), intensif (C1 C2 C3)) donc on passe à une anova nichée.
+
+cette anova nichée se retrouvera non-significative donc on ne retrouve pas une différence significative de richesse spécifique entre les types de parcelles.
+
 
 ```{r I6 - Comparaison distrib obs vs distrib model random}
 
@@ -909,7 +916,9 @@ print(indices_FD)
 
 ```
 
-```{r conditions d'applications}
+```{r conditions d'applications echo=FALSE, warning=FALSE}
+library(performance)
+
 ```
 
 ```{r test entre parcelle/ GLMM / LMM}
